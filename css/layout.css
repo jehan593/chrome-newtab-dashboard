@@ -153,10 +153,30 @@ body.newtab {
   top: -4px;
 }
 
+/* Draw the X in CSS instead of scaling a 24px SVG down to 9px; the rotated
+   lines share an exact center with the button. */
 .card-close svg {
-  width: 9px;
-  height: 9px;
-  display: block;
+  display: none;
+}
+
+.card-close::before,
+.card-close::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 1px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.card-close::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.card-close::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
 }
 
 .top-site-wrap:hover .card-close,
