@@ -348,6 +348,11 @@ body.newtab {
   background: var(--highlight);
 }
 
+/* Adjacent-month dates are secondary; their dots should be too. */
+.cal-day.is-outside .dot {
+  opacity: 0.4;
+}
+
 .cal-agenda {
   margin-top: 12px;
   border-top: 1px solid var(--border);

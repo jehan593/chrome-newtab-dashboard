@@ -51,6 +51,11 @@ function deserializeOccurrences(raw) {
   return raw.map((o) => ({ ...o, start: new Date(o.start), end: new Date(o.end) }));
 }
 
+function monthOffset(year, month, delta) {
+  const d = new Date(year, month + delta, 1);
+  return { year: d.getFullYear(), month: d.getMonth() };
+}
+
 /** Returns { events, stale, failedCalendars }. stale means the cache was
  *  expired — paint now, refresh in the background. */
 async function loadMonthEvents(year, month, settings, forceRefresh) {
@@ -96,6 +101,7 @@ export async function initCalendar(root, initialSettings) {
   let viewMonth = today.getMonth();
   let selectedDate = today;
   let monthEvents = [];
+  let adjacentEventsByMonth = new Map();
   let renderToken = 0; // bumped on each render so stale background refreshs are discarded
 
   root.querySelector('[data-action="prev"]').addEventListener("click", () => shiftMonth(-1));
@@ -144,6 +150,7 @@ export async function initCalendar(root, initialSettings) {
     const offset = (firstWeekday - weekStart + 7) % 7;
     const totalDays = new Date(viewYear, viewMonth + 1, 0).getDate();
     const totalCells = Math.ceil((offset + totalDays) / 7) * 7;
+    const gridEvents = [...monthEvents, ...[...adjacentEventsByMonth.values()].flat()];
 
     for (let i = 0; i < totalCells; i++) {
       const date = new Date(viewYear, viewMonth, 1 - offset + i);
@@ -155,7 +162,7 @@ export async function initCalendar(root, initialSettings) {
       el.textContent = date.getDate();
 
       const dayColors = new Map();
-      for (const occ of monthEvents) {
+      for (const occ of gridEvents) {
         if (occOnDay(occ, date)) dayColors.set(occ.calendarName, occ.calendarColor || "var(--accent)");
       }
       if (dayColors.size > 0) {
@@ -236,31 +243,76 @@ export async function initCalendar(root, initialSettings) {
     }
   }
 
+  // Outside-month cells need their own month's events; the current month's
+  // cache stops at the month boundary, so leading/trailing days look empty.
+  async function loadAdjacentEvents(year, month, settings, token, weekStart) {
+    const neighbors = [monthOffset(year, month, -1), monthOffset(year, month, 1)];
+    const loaded = await Promise.all(
+      neighbors.map(async (n) => {
+        try {
+          return await loadMonthEvents(n.year, n.month, settings, false);
+        } catch (err) {
+          console.warn(`Could not load events for ${monthKeyFor(n.year, n.month)}:`, err);
+          return { events: [], stale: false, failedCalendars: [] };
+        }
+      })
+    );
+    if (token !== renderToken) return;
+
+    adjacentEventsByMonth = new Map(
+      neighbors.map((n, i) => [monthKeyFor(n.year, n.month), loaded[i].events])
+    );
+    renderGrid(weekStart);
+
+    neighbors.forEach((n, i) => {
+      if (!loaded[i].stale) return;
+      const key = monthKeyFor(n.year, n.month);
+      refreshMonth(n.year, n.month, settings)
+        .then(({ events }) => {
+          if (token !== renderToken) return;
+          adjacentEventsByMonth.set(key, events);
+          renderGrid(weekStart);
+        })
+        .catch((err) => {
+          console.warn(`Background refresh for ${key} failed:`, err);
+        });
+    });
+  }
+
   async function render(forceRefresh = false, presetSettings = null) {
     const settings = presetSettings || (await storage.getSettings());
     monthLabelEl.textContent = monthLabel(viewYear, viewMonth);
 
     const connected = !!(settings.nextcloud && settings.nextcloud.calendars && settings.nextcloud.calendars.length);
+    const weekStart = settings.weekStart ?? 1;
+    // Clear both sets before painting so navigating months never shows dots
+    // from the month that was previously on screen.
+    monthEvents = [];
+    adjacentEventsByMonth = new Map();
+
     // The day grid works even without Nextcloud — only events need it.
     emptyEl.hidden = connected;
     errorEl.hidden = true;
-    renderGrid(settings.weekStart ?? 1);
+    renderGrid(weekStart);
     renderAgenda();
 
-    if (!connected) {
-      monthEvents = [];
-      return;
-    }
+    if (!connected) return;
 
     const token = ++renderToken;
     const year = viewYear;
     const month = viewMonth;
 
+    // Neighboring months load in parallel with the visible month and fill in
+    // dots on the outside dates once ready; they never drive the agenda.
+    void loadAdjacentEvents(year, month, settings, token, weekStart);
+
     try {
-      const { events, stale, failedCalendars } = await loadMonthEvents(year, month, settings, forceRefresh);
+      const loaded = await loadMonthEvents(year, month, settings, forceRefresh);
+      if (token !== renderToken) return;
+      const { events, stale, failedCalendars } = loaded;
       monthEvents = events;
       showPartialFailure(failedCalendars);
-      renderGrid(settings.weekStart ?? 1);
+      renderGrid(weekStart);
       renderAgenda();
 
       if (stale) {
@@ -270,7 +322,7 @@ export async function initCalendar(root, initialSettings) {
             if (token !== renderToken) return; // user navigated away before this landed
             monthEvents = fresh;
             showPartialFailure(freshFailed);
-            renderGrid(settings.weekStart ?? 1);
+            renderGrid(weekStart);
             renderAgenda();
           })
           .catch((err) => {
@@ -281,7 +333,7 @@ export async function initCalendar(root, initialSettings) {
       errorEl.hidden = false;
       errorEl.textContent = err.message || "Could not load events.";
       monthEvents = [];
-      renderGrid(settings.weekStart ?? 1);
+      renderGrid(weekStart);
       renderAgenda();
     }
   }
