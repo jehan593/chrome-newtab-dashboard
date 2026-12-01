@@ -637,6 +637,32 @@ body.newtab {
   text-align: center;
 }
 
+/* Batch loader for long lists; the DOM stays small, every entry stays reachable. */
+.links-more {
+  display: flex;
+  align-items: stretch;
+}
+
+.links-more-btn {
+  width: 100%;
+  padding: 0 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-2xs);
+  /* Long counts ("2431 matches left") must not stretch the card. */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.links-more-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* ---------- Search ---------- */
 
 .search-bar {

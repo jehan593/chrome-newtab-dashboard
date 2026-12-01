@@ -1,5 +1,6 @@
 import { escapeHTML, highlightTokens, scoreMatch, searchTokens } from "./linkSearch.js";
 import { installListNavigation } from "./linkListNav.js";
+import { ROW_BATCH, attachListHandlers, rowsHTML } from "./linkRows.js";
 import * as storage from "./storage.js";
 
 const INITIAL_HISTORY_LIMIT = 50;
@@ -49,7 +50,7 @@ function itemHTML(page, tokens, phrase) {
     <li class="links-row" data-url="${escapeHTML(page.url)}">
       <a class="links-item" href="${escapeHTML(page.url)}" title="${escapeHTML(page.url)}">
         <span class="links-icon">
-          <img src="${faviconURL(page.url)}" alt="" />
+          <img src="${faviconURL(page.url)}" alt="" loading="lazy" decoding="async" />
         </span>
         <div class="links-detail">
           <span class="links-text">${highlightTokens(label, tokens, phrase)}</span>
@@ -77,6 +78,7 @@ export async function initHistory(root) {
   const dismissedSet = new Set(dismissed);
   let results = initialHistory.filter((page) => !dismissedSet.has(page.url));
   let currentQuery = "";
+  let renderLimit = ROW_BATCH;
 
   function render(pages, tokens, phrase, preserveScroll = false) {
     const scrollTop = list.scrollTop;
@@ -87,38 +89,46 @@ export async function initHistory(root) {
       return;
     }
 
-    list.innerHTML = pages.map((page) => itemHTML(page, tokens, phrase)).join("");
+    list.innerHTML = rowsHTML(
+      pages,
+      renderLimit,
+      (page) => itemHTML(page, tokens, phrase),
+      tokens.length ? "matches" : "entries"
+    );
     if (preserveScroll) list.scrollTop = scrollTop;
-
-    for (const img of list.querySelectorAll(".links-icon img")) {
-      img.addEventListener("error", () => img.classList.add("is-broken"));
-    }
-
-    for (const btn of list.querySelectorAll(".card-close")) {
-      btn.addEventListener("click", async () => {
-        const row = btn.closest(".links-row");
-        const url = row.dataset.url;
-
-        // Unlike Most visited, History dismissals are destructive: remove the
-        // visit from Chrome's own history, not just from this widget.
-        try {
-          await chrome.history.deleteUrl({ url });
-        } catch {
-          // Some URLs (e.g. chrome:// pages) can't be deleted; hide them here.
-          await storage.addDismissedLink(url);
-        }
-
-        dismissedSet.add(url);
-        const index = results.findIndex((page) => page.url === url);
-        if (index !== -1) results.splice(index, 1);
-        row.remove();
-      });
-    }
   }
+
+  attachListHandlers(list, {
+    onShowMore: () => {
+      renderLimit += ROW_BATCH;
+      renderCurrent(true);
+    },
+    onRemove: async (row) => {
+      const url = row.dataset.url;
+
+      // Unlike Most visited, History dismissals are destructive: remove the
+      // visit from Chrome's own history, not just from this widget.
+      try {
+        await chrome.history.deleteUrl({ url });
+      } catch {
+        // Some URLs (e.g. chrome:// pages) can't be deleted; hide them here.
+        await storage.addDismissedLink(url);
+      }
+
+      dismissedSet.add(url);
+      const index = results.findIndex((page) => page.url === url);
+      if (index !== -1) results.splice(index, 1);
+      row.remove();
+    },
+  });
 
   function renderCurrent(preserveScroll = false) {
     const tokens = searchTokens(currentQuery);
     const phrase = currentQuery.toLowerCase();
+
+    // Matching always runs over the full in-memory history (`results`), never
+    // just the rows currently painted. renderLimit only caps how many matching
+    // rows exist in the DOM, so older entries are still found and ranked.
     let matches = results;
 
     if (tokens.length) {
@@ -139,6 +149,7 @@ export async function initHistory(root) {
   search.addEventListener("input", () => {
     clearBtn.hidden = search.value.length === 0;
     currentQuery = search.value.trim();
+    renderLimit = ROW_BATCH;
     renderCurrent();
     list.scrollTop = 0;
   });
@@ -152,14 +163,17 @@ export async function initHistory(root) {
 
   renderCurrent();
 
-  // Keep the unlimited behavior: swap in the full history once it arrives.
+  // Load the full history once the fast initial rows are on screen, so search
+  // covers every entry ever visited, not just the newest 50.
   chrome.history
     .search({ text: "", startTime: 0, maxResults: 0 })
     .then((fullHistory) => {
       results = fullHistory.filter((page) => !dismissedSet.has(page.url));
       renderCurrent(true);
     })
-    .catch(() => {
-      // A failed full scan leaves the fast initial rows usable.
+    .catch((err) => {
+      // A failed full scan leaves the fast initial rows usable, but search
+      // would silently miss older entries — worth surfacing in the console.
+      console.warn("Could not load the full history for search:", err);
     });
 }

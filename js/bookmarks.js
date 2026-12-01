@@ -1,5 +1,6 @@
 import { escapeHTML, highlightTokens, scoreMatch, searchTokens } from "./linkSearch.js";
 import { installListNavigation } from "./linkListNav.js";
+import { ROW_BATCH, attachListHandlers, rowsHTML } from "./linkRows.js";
 
 const CLEAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
 
@@ -35,7 +36,7 @@ function itemHTML(bookmark, tokens, phrase) {
     <li class="links-row" data-id="${escapeHTML(bookmark.id)}">
       <a class="links-item" href="${escapeHTML(bookmark.url)}" title="${escapeHTML(label)}\n${escapeHTML(bookmark.url)}">
         <span class="links-icon">
-          <img src="${faviconURL(bookmark.url)}" alt="" />
+          <img src="${faviconURL(bookmark.url)}" alt="" loading="lazy" decoding="async" />
         </span>
         <div class="links-detail">
           <span class="links-text">${highlightTokens(label, tokens, phrase)}</span>
@@ -57,6 +58,8 @@ async function loadBookmarks() {
   }
   walk(roots);
 
+  // Newest first. Identical URLs bookmarked in several folders stay as separate
+  // rows on purpose: each is a real bookmark, so the card mirrors the tree.
   return bookmarks.sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));
 }
 
@@ -68,8 +71,28 @@ export async function initBookmarks(root) {
   installListNavigation(root, list, search);
 
   const results = await loadBookmarks();
+  let renderLimit = ROW_BATCH;
+  let currentTokens = [];
+  let currentPhrase = "";
 
-  function render(pages, tokens, phrase) {
+  function matchesFor(tokens, phrase) {
+    if (!tokens.length) return results;
+    return results
+      .map((bookmark, index) => ({
+        bookmark,
+        index,
+        score: scoreMatch(bookmark.title || hostFromURL(bookmark.url), tokens, phrase),
+      }))
+      .filter(({ score }) => Number.isFinite(score))
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .map(({ bookmark }) => bookmark);
+  }
+
+  function render(pages, tokens, phrase, preserveScroll = false) {
+    currentTokens = tokens;
+    currentPhrase = phrase;
+    const scrollTop = list.scrollTop;
+
     if (pages.length === 0) {
       list.innerHTML = tokens.length
         ? '<li class="links-empty">No matching bookmarks.</li>'
@@ -77,42 +100,40 @@ export async function initBookmarks(root) {
       return;
     }
 
-    list.innerHTML = pages.map((bookmark) => itemHTML(bookmark, tokens, phrase)).join("");
-
-    for (const img of list.querySelectorAll(".links-icon img")) {
-      img.addEventListener("error", () => img.classList.add("is-broken"));
-    }
-
-    for (const btn of list.querySelectorAll(".card-close")) {
-      btn.addEventListener("click", async () => {
-        const row = btn.closest(".links-row");
-        await chrome.bookmarks.remove(row.dataset.id);
-        const index = results.findIndex((bookmark) => bookmark.id === row.dataset.id);
-        if (index !== -1) results.splice(index, 1);
-        row.remove();
-      });
-    }
+    list.innerHTML = rowsHTML(
+      pages,
+      renderLimit,
+      (bookmark) => itemHTML(bookmark, tokens, phrase),
+      tokens.length ? "matches" : "bookmarks"
+    );
+    if (preserveScroll) list.scrollTop = scrollTop;
   }
+
+  function renderCurrent(preserveScroll = false) {
+    render(matchesFor(currentTokens, currentPhrase), currentTokens, currentPhrase, preserveScroll);
+  }
+
+  attachListHandlers(list, {
+    onShowMore: () => {
+      renderLimit += ROW_BATCH;
+      renderCurrent(true);
+    },
+    onRemove: async (row) => {
+      // Each row is one bookmark node, so only that node is removed — a copy of
+      // the same URL in another folder stays in the list.
+      await chrome.bookmarks.remove(row.dataset.id);
+      const index = results.findIndex((bookmark) => bookmark.id === row.dataset.id);
+      if (index !== -1) results.splice(index, 1);
+      row.remove();
+    },
+  });
 
   search.addEventListener("input", () => {
     clearBtn.hidden = search.value.length === 0;
     const phrase = search.value.trim().toLowerCase();
     const tokens = searchTokens(phrase);
-    let matches = results;
-
-    if (tokens.length) {
-      matches = results
-        .map((bookmark, index) => ({
-          bookmark,
-          index,
-          score: scoreMatch(bookmark.title || hostFromURL(bookmark.url), tokens, phrase),
-        }))
-        .filter(({ score }) => Number.isFinite(score))
-        .sort((a, b) => b.score - a.score || a.index - b.index)
-        .map(({ bookmark }) => bookmark);
-    }
-
-    render(matches, tokens, phrase);
+    renderLimit = ROW_BATCH;
+    render(matchesFor(tokens, phrase), tokens, phrase);
     list.scrollTop = 0;
   });
 
