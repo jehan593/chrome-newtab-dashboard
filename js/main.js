@@ -25,6 +25,28 @@ function applyTheme(theme) {
   }
 }
 
+// Alt+S / Alt+B / Alt+H focus the web, bookmarks, and history search boxes.
+// Matches on e.code so the shortcut keeps working on non-Latin keyboard layouts.
+const SEARCH_SHORTCUTS = {
+  KeyS: "#search-bar .search-input",
+  KeyB: "#bookmarks-widget .links-search",
+  KeyH: "#history-widget .links-search",
+};
+
+function installSearchShortcuts() {
+  document.addEventListener("keydown", (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const selector = SEARCH_SHORTCUTS[e.code];
+    if (!selector) return;
+
+    const input = document.querySelector(selector);
+    if (!input || input.closest("[hidden], .is-widget-disabled")) return;
+
+    e.preventDefault();
+    input.focus();
+  });
+}
+
 function currentEffectiveTheme() {
   const attr = document.documentElement.getAttribute("data-theme");
   if (attr) return attr;
@@ -35,6 +57,7 @@ async function init() {
   const grid = document.querySelector(".grid");
   const initPromises = [];
   document.documentElement.classList.toggle("is-mobile", isMobile());
+  installSearchShortcuts();
 
   // Theme/order come from async storage reads, so the page starts hidden
   // to avoid a flash before they're applied.
