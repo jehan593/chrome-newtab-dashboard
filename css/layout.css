@@ -101,6 +101,115 @@ body.newtab {
   grid-column: span 2;
 }
 
+/* Phone layout: one column, no spanning cards. Touch screens have no hover,
+   so removal moves to a long-press menu (see longPress.js) instead of ×. */
+.is-mobile body.newtab {
+  padding: 10px;
+}
+
+.is-mobile .grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.is-mobile .card.is-wide {
+  grid-column: auto;
+}
+
+.is-mobile .card-close {
+  display: none;
+}
+
+/* Full-screen long-press menu: blurred backdrop, centered panel. The panel
+   sits mid-screen so the finger that opened it doesn't cover it. */
+.hold-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: hold-fade-in 180ms ease-out;
+}
+
+.hold-sheet {
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  animation: hold-pop-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Closing plays the reverse; longPress.js removes the node when it ends. */
+.hold-overlay.is-closing {
+  animation: hold-fade-out 160ms ease-in forwards;
+}
+
+.hold-overlay.is-closing .hold-sheet {
+  animation: hold-pop-out 160ms ease-in forwards;
+}
+
+@keyframes hold-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes hold-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes hold-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+
+@keyframes hold-pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hold-overlay,
+  .hold-sheet,
+  .hold-overlay.is-closing,
+  .hold-overlay.is-closing .hold-sheet {
+    animation: none;
+  }
+}
+
+.hold-label {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hold-sheet button {
+  min-height: 44px;
+  font-size: var(--fs-sm);
+}
+
+.hold-remove {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
 .card {
   background: var(--bg-elevated);
   border-radius: var(--radius);

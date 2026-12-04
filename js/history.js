@@ -146,12 +146,31 @@ export async function initHistory(root) {
     render(matches, tokens, phrase, preserveScroll);
   }
 
+  // The full history is only fetched when someone searches, so opening the
+  // page doesn't pay for the whole history. Until it arrives, a search runs
+  // against the newest rows and re-runs once the full set is in.
+  let fullHistoryPromise = null;
+  function loadFullHistory() {
+    fullHistoryPromise ??= chrome.history
+      .search({ text: "", startTime: 0, maxResults: 0 })
+      .then((fullHistory) => {
+        results = fullHistory.filter((page) => !dismissedSet.has(page.url));
+        renderCurrent(true);
+      })
+      .catch((err) => {
+        fullHistoryPromise = null;
+        console.warn("Could not load the full history for search:", err);
+      });
+    return fullHistoryPromise;
+  }
+
   search.addEventListener("input", () => {
     clearBtn.hidden = search.value.length === 0;
     currentQuery = search.value.trim();
     renderLimit = ROW_BATCH;
     renderCurrent();
     list.scrollTop = 0;
+    if (currentQuery) loadFullHistory();
   });
 
   clearBtn.addEventListener("click", () => {
@@ -162,18 +181,4 @@ export async function initHistory(root) {
   });
 
   renderCurrent();
-
-  // Load the full history once the fast initial rows are on screen, so search
-  // covers every entry ever visited, not just the newest 50.
-  chrome.history
-    .search({ text: "", startTime: 0, maxResults: 0 })
-    .then((fullHistory) => {
-      results = fullHistory.filter((page) => !dismissedSet.has(page.url));
-      renderCurrent(true);
-    })
-    .catch((err) => {
-      // A failed full scan leaves the fast initial rows usable, but search
-      // would silently miss older entries — worth surfacing in the console.
-      console.warn("Could not load the full history for search:", err);
-    });
 }

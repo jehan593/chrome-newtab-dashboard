@@ -1,5 +1,7 @@
 /** Shared helpers for the History and Bookmarks result lists. */
 
+import { attachLongPressRemove } from "./longPress.js";
+
 // How many rows to build per batch. Rendering thousands of rows (with a
 // favicon image each) is what made mouse-wheel scrolling janky; the full
 // result set stays in memory for searching, only the DOM is capped.
@@ -28,6 +30,8 @@ export function rowsHTML(pages, limit, renderItem, noun = "entries") {
 /** One click handler and one favicon-error handler for the whole list, instead
  *  of per-row listeners that grow with the history size. */
 export function attachListHandlers(list, { onRemove, onShowMore }) {
+  attachLongPressRemove(list, ".links-row", onRemove);
+
   list.addEventListener("click", (e) => {
     const target = e.target;
     if (!(target instanceof Element)) return;

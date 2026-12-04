@@ -1,6 +1,7 @@
 // chrome.storage.local wrapper.
 
 import { DEFAULT_SEARCH_PROVIDER, SEARCH_PROVIDERS } from "./searchProviders.js";
+import { isWidgetAvailable } from "./platform.js";
 
 // Cache TTL — background alarm refreshes every 60 min, so 90 min gives
 // breathing room without racing the alarm.
@@ -48,6 +49,10 @@ export async function getWidgetConfig() {
     delete savedEnabled.recents;
   }
   const enabled = { ...Object.fromEntries(DEFAULT_WIDGET_ORDER.map((id) => [id, true])), ...savedEnabled };
+  // Unavailable widgets stay off even if a desktop-saved config enabled them.
+  for (const id of DEFAULT_WIDGET_ORDER) {
+    if (!isWidgetAvailable(id)) enabled[id] = false;
+  }
 
   const savedOrder = ((widgets && widgets.order) || []).map((id) => (id === "recents" ? "history" : id));
   const order = [

@@ -6,6 +6,7 @@ import { initSearch } from "./search.js";
 import { initTasks } from "./tasks.js";
 import { initTopSites } from "./topSites.js";
 import * as storage from "./storage.js";
+import { isMobile } from "./platform.js";
 
 const WIDGETS = {
   calendar: { elementId: "calendar-widget", init: initCalendar },
@@ -33,6 +34,7 @@ function currentEffectiveTheme() {
 async function init() {
   const grid = document.querySelector(".grid");
   const initPromises = [];
+  document.documentElement.classList.toggle("is-mobile", isMobile());
 
   // Theme/order come from async storage reads, so the page starts hidden
   // to avoid a flash before they're applied.
@@ -76,8 +78,11 @@ async function init() {
     }
 
     // Wait for widgets to paint before revealing the page; otherwise the
-    // dashboard flashes in empty and each widget fills in afterward.
-    await Promise.allSettled(initPromises);
+    // dashboard flashes in empty and each widget fills in afterward. On phones
+    // skip the wait: the full bookmark tree and history load would otherwise
+    // hold the whole page hidden, so widgets fill in after the page shows.
+    const widgetsSettled = Promise.allSettled(initPromises);
+    if (!isMobile()) await widgetsSettled;
   } finally {
     document.querySelector(".page").classList.remove("is-loading");
   }

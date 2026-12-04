@@ -1,5 +1,6 @@
 import * as storage from "./storage.js";
 import { listCalendars, startLoginFlow, pollLoginFlow } from "./caldav.js";
+import { isWidgetAvailable } from "./platform.js";
 
 const baseUrlInput = document.getElementById("base-url");
 const baseUrlHintEl = document.getElementById("base-url-hint");
@@ -280,6 +281,7 @@ function renderWidgetToggles(enabled, order) {
   }
 
   widgetToggleListEl.innerHTML = order
+    .filter(isWidgetAvailable)
     .map(
       (id) => `
       <div class="widget-row" draggable="true" data-widget-id="${id}">
